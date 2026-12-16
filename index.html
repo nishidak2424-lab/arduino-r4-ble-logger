@@ -1,0 +1,1380 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Arduino R4 WiFi BLEロガー</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" />
+  <style>
+    body {
+      font-family: 'Inter', 'Hiragino Kaku Gothic ProN', 'Meiryo', sans-serif;
+      background-color: #0f172a;
+      color: #f8fafc;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .mono {
+      font-family: 'JetBrains Mono', monospace;
+    }
+    canvas {
+      touch-action: none;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+  <!-- Header -->
+  <header class="bg-slate-900/90 border-b border-slate-800 sticky top-0 z-20 backdrop-blur">
+    <div class="max-w-3xl mx-auto px-4 py-3 flex items-center justify-between gap-3">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <div class="w-9 h-9 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center shrink-0">
+          <svg class="w-5 h-5 text-emerald-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M8.111 16.404a5.5 5.5 0 017.778 0M12 20h.01m-7.08-7.071c3.904-3.905 10.236-3.905 14.141 0M1.394 9.393c5.857-5.857 15.355-5.857 21.213 0" />
+          </svg>
+        </div>
+        <div class="min-w-0">
+          <h1 class="text-sm sm:text-base font-bold text-slate-100 truncate">Arduino R4 BLE ロガー</h1>
+          <p class="text-xs text-slate-400 truncate">10msサンプリング・20秒CSV分割（テスト用）・スリープ防止</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2 shrink-0">
+        <span id="statusBadge" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-slate-800 text-slate-300 border border-slate-700">
+          <span id="statusDot" class="w-2 h-2 rounded-full bg-slate-500"></span>
+          <span id="statusBadgeText">未接続</span>
+        </span>
+        <button id="btnSettingsToggle" type="button" class="p-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition" aria-label="設定を開く">
+          <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
+            <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+          </svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Content -->
+  <main class="flex-1 max-w-3xl w-full mx-auto px-4 py-4 space-y-4">
+    <!-- Toast Banner -->
+    <div id="toastBox" class="hidden rounded-xl px-4 py-2.5 text-xs sm:text-sm font-medium border transition-all"></div>
+
+    <!-- Settings Panel (Collapsible) -->
+    <section id="settingsPanel" class="hidden bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
+      <div class="flex items-center justify-between">
+        <h2 class="text-sm font-semibold text-slate-200">BLE・ロギング設定</h2>
+        <button id="btnResetSettings" type="button" class="text-xs text-slate-400 hover:text-slate-200 underline">デフォルトに戻す</button>
+      </div>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+        <label class="block space-y-1">
+          <span class="text-slate-400">デバイス名</span>
+          <input id="inputDeviceName" type="text" value="ArduinoR4_Logger" class="w-full px-3 py-2 rounded-lg bg-slate-800 border border-slate-700 text-slate-100 focus:outline-none focus:border-emerald-500" />
+        </label>
+        <label class="block space-y-1">
+          <span class="text-slate-400">CSV分割間隔（秒）</span>
+          <input id="inputSplitSec" type="number" min="1" max="86400" value="20" class="w-full px-3 py-2 rounded-lg bg-slate-800 border border-slate-700 text-slate-100 focus:outline-none focus:border-emerald-500" />
+        </label>
+        <label class="block space-y-1 sm:col-span-2">
+          <span class="text-slate-400">Service UUID（Web Bluetoothで必須）</span>
+          <input id="inputServiceUuid" type="text" value="19b10000-e8f2-537e-4f6c-d104768a1214" class="w-full px-3 py-2 rounded-lg bg-slate-800 border border-slate-700 text-slate-100 mono text-xs focus:outline-none focus:border-emerald-500" />
+        </label>
+        <label class="block space-y-1 sm:col-span-2">
+          <span class="text-slate-400">Characteristic UUID</span>
+          <input id="inputCharUuid" type="text" value="19b10001-e8f2-537e-4f6c-d104768a1214" class="w-full px-3 py-2 rounded-lg bg-slate-800 border border-slate-700 text-slate-100 mono text-xs focus:outline-none focus:border-emerald-500" />
+        </label>
+      </div>
+    </section>
+
+    <!-- Save Folder / Storage Mode Card -->
+    <section class="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-2.5">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="min-w-0">
+          <p class="text-xs text-slate-400">保存先モード</p>
+          <p id="folderModeText" class="text-sm font-medium text-slate-200 truncate">ブラウザ内メモリ保存（ZIP/CSVダウンロード）</p>
+        </div>
+        <button id="btnSelectFolder" type="button" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-medium text-slate-200 transition shrink-0">
+          親フォルダを選択...
+        </button>
+      </div>
+      <div class="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-800/80 text-xs">
+        <span id="sessionLabel" class="text-slate-400 mono truncate">セッション: （開始時に自動作成）</span>
+        <span id="totalSavedLabel" class="text-emerald-400 font-semibold mono">累計: 0 件</span>
+      </div>
+    </section>
+
+    <!-- Live Voltage & Waveform Card -->
+    <section class="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
+      <div class="flex items-end justify-between gap-2">
+        <div>
+          <p class="text-xs text-slate-400">現在電圧（0〜5V / 10bit ADC）</p>
+          <p id="voltageDisplay" class="text-3xl sm:text-4xl font-bold text-sky-400 mono tracking-tight">--- V</p>
+        </div>
+        <div class="text-right text-xs text-slate-400 space-y-0.5">
+          <p>表示点数: <span class="text-slate-200 mono">500</span>点 (直近5秒)</p>
+          <p id="currentFileLabel" class="mono text-slate-300 truncate max-w-[190px] sm:max-w-xs">待機中</p>
+        </div>
+      </div>
+
+      <!-- Waveform Canvas -->
+      <div class="relative w-full h-52 sm:h-64 rounded-xl overflow-hidden border border-slate-700 bg-[#1e1e1e]">
+        <canvas id="waveCanvas" class="w-full h-full block"></canvas>
+      </div>
+
+      <!-- Sleep Prevention & Power Save Bar -->
+      <div class="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-slate-800/60 border border-slate-700/70">
+        <label class="inline-flex items-center gap-2 cursor-pointer select-none">
+          <input id="chkWakeLock" type="checkbox" checked class="w-4 h-4 rounded accent-emerald-500" />
+          <span class="text-xs font-medium text-slate-200">画面スリープ防止 (Wake Lock)</span>
+          <span id="wakeLockBadge" class="text-[11px] px-1.5 py-0.5 rounded bg-slate-700 text-slate-300">待機中</span>
+        </label>
+        <button id="btnBlackoutMode" type="button" class="px-3 py-1.5 rounded-lg bg-slate-950 hover:bg-black border border-slate-700 text-xs font-medium text-slate-200 transition">
+          黒画面省電力モード
+        </button>
+      </div>
+
+      <!-- Action Buttons -->
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1">
+        <button id="btnStartBle" type="button" class="sm:col-span-1 py-3 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 active:scale-[0.99] text-white font-semibold text-sm transition flex items-center justify-center gap-2 shadow-lg shadow-emerald-950/50">
+          <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z" />
+            <path stroke-linecap="round" stroke-linejoin="round" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+          </svg>
+          BLE接続・記録開始
+        </button>
+
+        <button id="btnStop" type="button" disabled class="py-3 px-4 rounded-xl bg-rose-600 hover:bg-rose-500 disabled:bg-slate-800 disabled:text-slate-500 text-white font-semibold text-sm transition flex items-center justify-center gap-2">
+          <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+            <path stroke-linecap="round" stroke-linejoin="round" d="M9 10a1 1 0 011-1h4a1 1 0 011 1v4a1 1 0 01-1 1h-4a1 1 0 01-1-1v-4z" />
+          </svg>
+          停止（残りを保存）
+        </button>
+
+        <button id="btnDemo" type="button" class="py-3 px-4 rounded-xl bg-sky-600/20 hover:bg-sky-600/30 border border-sky-500/40 text-sky-300 font-semibold text-sm transition flex items-center justify-center gap-2">
+          <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z" />
+          </svg>
+          デモ波形テスト
+        </button>
+      </div>
+    </section>
+
+    <!-- Generated CSV Files List -->
+    <section class="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 class="text-sm font-semibold text-slate-200">分割CSVファイル一覧</h2>
+          <p id="splitInfoText" class="text-xs text-slate-400">20秒単位で自動分割されたデータ</p>
+        </div>
+        <div class="flex items-center gap-2">
+          <button id="btnDownloadAllZip" type="button" disabled class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-800 disabled:text-slate-500 text-white text-xs font-semibold transition">
+            ZIP一括保存
+          </button>
+          <button id="btnClearFiles" type="button" disabled class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-300 text-xs font-medium transition">
+            クリア
+          </button>
+        </div>
+      </div>
+
+      <div id="fileListContainer" class="space-y-2 max-h-56 overflow-y-auto pr-1">
+        <p class="text-xs text-slate-500 py-4 text-center">まだ記録されたCSVファイルはありません。「BLE接続・記録開始」または「デモ波形テスト」を押してください。</p>
+      </div>
+    </section>
+
+    <!-- Dashcam Trigger Camera Card -->
+    <section class="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 class="text-sm font-semibold text-slate-200">トリガー連動カメラ録画（ドラレコ方式）</h2>
+          <p class="text-xs text-slate-400">しきい値を超えた前後数秒だけを時刻・電圧焼き込み付きで保存</p>
+        </div>
+        <span id="camStatusBadge" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-slate-800 text-slate-300 border border-slate-700">
+          カメラ停止中
+        </span>
+      </div>
+
+      <!-- Trigger Parameters -->
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+        <label class="block space-y-1">
+          <span class="text-slate-400">トリガー条件</span>
+          <select id="selectTriggerOp" class="w-full px-2.5 py-2 rounded-lg bg-slate-800 border border-slate-700 text-slate-100 focus:outline-none focus:border-emerald-500">
+            <option value="gte" selected>以上 (≥)</option>
+            <option value="lte">以下 (≤)</option>
+          </select>
+        </label>
+        <label class="block space-y-1">
+          <span class="text-slate-400">しきい値 (V)</span>
+          <input id="inputTriggerVolt" type="number" step="0.1" min="0" max="5" value="3.5" class="w-full px-2.5 py-2 rounded-lg bg-slate-800 border border-slate-700 text-slate-100 mono focus:outline-none focus:border-emerald-500" />
+        </label>
+        <label class="block space-y-1">
+          <span class="text-slate-400">トリガー前 (秒)</span>
+          <input id="inputPreSec" type="number" min="2" max="15" value="5" class="w-full px-2.5 py-2 rounded-lg bg-slate-800 border border-slate-700 text-slate-100 mono focus:outline-none focus:border-emerald-500" />
+        </label>
+        <label class="block space-y-1">
+          <span class="text-slate-400">トリガー後 (秒)</span>
+          <input id="inputPostSec" type="number" min="2" max="60" value="15" class="w-full px-2.5 py-2 rounded-lg bg-slate-800 border border-slate-700 text-slate-100 mono focus:outline-none focus:border-emerald-500" />
+        </label>
+      </div>
+
+      <!-- Camera Preview (Composite Canvas with Timestamp + Voltage Overlay) -->
+      <div id="camPreviewWrap" class="hidden relative w-full aspect-video max-h-64 rounded-xl overflow-hidden border border-slate-700 bg-black mx-auto">
+        <video id="camVideo" autoplay playsinline muted class="hidden"></video>
+        <canvas id="camOverlayCanvas" class="w-full h-full object-contain block"></canvas>
+      </div>
+
+      <!-- Camera Controls -->
+      <div class="flex flex-wrap items-center gap-2">
+        <button id="btnStartCam" type="button" class="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold transition">
+          背面カメラ起動・待機開始
+        </button>
+        <button id="btnStopCam" type="button" disabled class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-200 text-xs font-semibold transition">
+          カメラ停止
+        </button>
+        <button id="btnManualClip" type="button" disabled class="px-3.5 py-2 rounded-xl bg-amber-600 hover:bg-amber-500 disabled:bg-slate-800 disabled:text-slate-500 text-white text-xs font-semibold transition">
+          手動トリガー保存
+        </button>
+        <label class="inline-flex items-center gap-1.5 ml-auto text-xs text-slate-300 cursor-pointer select-none">
+          <input id="chkAutoTrigger" type="checkbox" checked class="w-4 h-4 rounded accent-amber-500" />
+          <span>自動トリガー有効</span>
+        </label>
+      </div>
+    </section>
+
+    <!-- Saved Trigger Video Clips -->
+    <section class="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
+      <div class="flex items-center justify-between gap-2">
+        <div>
+          <h2 class="text-sm font-semibold text-slate-200">トリガー動画クリップ一覧</h2>
+          <p class="text-xs text-slate-400">しきい値検出時に切り出された映像 (.webm)</p>
+        </div>
+        <button id="btnClearClips" type="button" disabled class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-300 text-xs font-medium transition">
+          クリップ削除
+        </button>
+      </div>
+      <div id="clipListContainer" class="space-y-2 max-h-60 overflow-y-auto pr-1">
+        <p class="text-xs text-slate-500 py-3 text-center">まだ動画クリップはありません。カメラ起動中にしきい値を超えるか「手動トリガー保存」を押すとここに保存されます。</p>
+      </div>
+    </section>
+  </main>
+
+  <!-- OLED Blackout Power-Save Overlay -->
+  <div id="blackoutOverlay" class="hidden fixed inset-0 z-50 bg-black flex flex-col items-center justify-center p-6 text-center select-none">
+    <p class="text-xs text-neutral-600 mb-2">OLED 省電力モード稼働中（画面オフ防止）</p>
+    <p id="blackoutVoltage" class="text-3xl font-bold text-neutral-400 mono mb-2">--- V</p>
+    <p id="blackoutStatus" class="text-xs text-neutral-500 mono mb-8">累計: 0 件</p>
+    <button id="btnExitBlackout" type="button" class="px-5 py-2.5 rounded-xl bg-neutral-900 border border-neutral-800 text-neutral-400 hover:text-neutral-200 text-xs font-medium transition">
+      通常画面に戻る
+    </button>
+  </div>
+
+  <script>
+    // ==========================================
+    // 定数・状態管理
+    // ==========================================
+    const SAMPLE_INTERVAL_MS = 10;
+    const BUFFER_SIZE = 100;
+    const MAX_POINTS = 500;
+    const UI_REFRESH_MS = 100;
+
+    const state = {
+      isRunning: false,
+      isDemo: false,
+      device: null,
+      characteristic: null,
+      demoTimer: null,
+      uiTimer: null,
+      basePcTimeMs: null,
+      baseArduinoMicros: null,
+      demoMicros: 0,
+      dataPoints: [],
+      latestVoltageStr: '--- V',
+      csvBuffer: [],
+      totalSaved: 0,
+      sessionName: '',
+      dirHandle: null,
+      sessionDirHandle: null,
+      filesMap: new Map(), // filename -> { rows: string[], count: number }
+      wakeLockSentinel: null,
+      camActive: false,
+      camVirtual: false,
+      camStream: null,
+      camDrawTimer: null,
+      camCycleTimer: null,
+      camMimeType: '',
+      recorders: [], // { recorder, chunks, startedAt, capturing, triggerMeta }
+      isCapturingPost: false,
+      clips: [], // { id, filename, url, blob, sizeKB, triggerVolt, timestamp }
+      latestVoltageNum: null,
+    };
+
+    // DOM Elements
+    const el = {
+      statusBadge: document.getElementById('statusBadge'),
+      statusDot: document.getElementById('statusDot'),
+      statusBadgeText: document.getElementById('statusBadgeText'),
+      toastBox: document.getElementById('toastBox'),
+      settingsPanel: document.getElementById('settingsPanel'),
+      btnSettingsToggle: document.getElementById('btnSettingsToggle'),
+      btnResetSettings: document.getElementById('btnResetSettings'),
+      inputDeviceName: document.getElementById('inputDeviceName'),
+      inputSplitSec: document.getElementById('inputSplitSec'),
+      inputServiceUuid: document.getElementById('inputServiceUuid'),
+      inputCharUuid: document.getElementById('inputCharUuid'),
+      folderModeText: document.getElementById('folderModeText'),
+      btnSelectFolder: document.getElementById('btnSelectFolder'),
+      sessionLabel: document.getElementById('sessionLabel'),
+      totalSavedLabel: document.getElementById('totalSavedLabel'),
+      voltageDisplay: document.getElementById('voltageDisplay'),
+      currentFileLabel: document.getElementById('currentFileLabel'),
+      waveCanvas: document.getElementById('waveCanvas'),
+      btnStartBle: document.getElementById('btnStartBle'),
+      btnStop: document.getElementById('btnStop'),
+      btnDemo: document.getElementById('btnDemo'),
+      btnDownloadAllZip: document.getElementById('btnDownloadAllZip'),
+      btnClearFiles: document.getElementById('btnClearFiles'),
+      fileListContainer: document.getElementById('fileListContainer'),
+      chkWakeLock: document.getElementById('chkWakeLock'),
+      wakeLockBadge: document.getElementById('wakeLockBadge'),
+      btnBlackoutMode: document.getElementById('btnBlackoutMode'),
+      blackoutOverlay: document.getElementById('blackoutOverlay'),
+      blackoutVoltage: document.getElementById('blackoutVoltage'),
+      blackoutStatus: document.getElementById('blackoutStatus'),
+      btnExitBlackout: document.getElementById('btnExitBlackout'),
+      splitInfoText: document.getElementById('splitInfoText'),
+      camStatusBadge: document.getElementById('camStatusBadge'),
+      selectTriggerOp: document.getElementById('selectTriggerOp'),
+      inputTriggerVolt: document.getElementById('inputTriggerVolt'),
+      inputPreSec: document.getElementById('inputPreSec'),
+      inputPostSec: document.getElementById('inputPostSec'),
+      camPreviewWrap: document.getElementById('camPreviewWrap'),
+      camVideo: document.getElementById('camVideo'),
+      camOverlayCanvas: document.getElementById('camOverlayCanvas'),
+      btnStartCam: document.getElementById('btnStartCam'),
+      btnStopCam: document.getElementById('btnStopCam'),
+      btnManualClip: document.getElementById('btnManualClip'),
+      chkAutoTrigger: document.getElementById('chkAutoTrigger'),
+      btnClearClips: document.getElementById('btnClearClips'),
+      clipListContainer: document.getElementById('clipListContainer'),
+    };
+
+    // ==========================================
+    // ユーティリティ
+    // ==========================================
+    function showToast(msg, type = 'info') {
+      const styles = {
+        info: 'bg-sky-950/80 border-sky-700/60 text-sky-200',
+        success: 'bg-emerald-950/80 border-emerald-700/60 text-emerald-200',
+        warn: 'bg-amber-950/80 border-amber-700/60 text-amber-200',
+        error: 'bg-rose-950/80 border-rose-700/60 text-rose-200',
+      };
+      el.toastBox.className = `rounded-xl px-4 py-2.5 text-xs sm:text-sm font-medium border ${styles[type] || styles.info}`;
+      el.toastBox.textContent = msg;
+      el.toastBox.classList.remove('hidden');
+      clearTimeout(showToast._timer);
+      showToast._timer = setTimeout(() => {
+        el.toastBox.classList.add('hidden');
+      }, 5000);
+    }
+
+    function setStatus(text, color = 'slate') {
+      const dotColors = {
+        slate: 'bg-slate-500',
+        amber: 'bg-amber-400 animate-pulse',
+        emerald: 'bg-emerald-400 animate-pulse',
+        rose: 'bg-rose-500',
+      };
+      el.statusDot.className = `w-2 h-2 rounded-full ${dotColors[color] || dotColors.slate}`;
+      el.statusBadgeText.textContent = text;
+    }
+
+    function pad2(n) {
+      return String(n).padStart(2, '0');
+    }
+
+    function pad3(n) {
+      return String(n).padStart(3, '0');
+    }
+
+    function formatTimestamp(ms) {
+      const d = new Date(ms);
+      const yyyy = d.getFullYear();
+      const mm = pad2(d.getMonth() + 1);
+      const dd = pad2(d.getDate());
+      const hh = pad2(d.getHours());
+      const mi = pad2(d.getMinutes());
+      const ss = pad2(d.getSeconds());
+      const mmm = pad3(d.getMilliseconds());
+      return `${yyyy}-${mm}-${dd} ${hh}:${mi}:${ss}.${mmm}`;
+    }
+
+    function getSessionFolderName() {
+      const d = new Date();
+      return `session_${d.getFullYear()}${pad2(d.getMonth() + 1)}${pad2(d.getDate())}_${pad2(d.getHours())}${pad2(d.getMinutes())}${pad2(d.getSeconds())}`;
+    }
+
+    function getSplitSeconds() {
+      const v = parseInt(el.inputSplitSec.value, 10);
+      return Number.isFinite(v) && v >= 1 ? v : 20;
+    }
+
+    function getBucketFilenameFromDate(d, splitSec) {
+      const totalSec = d.getHours() * 3600 + d.getMinutes() * 60 + d.getSeconds();
+      const bucketSec = Math.floor(totalSec / splitSec) * splitSec;
+      const bh = pad2(Math.floor(bucketSec / 3600));
+      const bm = pad2(Math.floor((bucketSec % 3600) / 60));
+      const bs = pad2(bucketSec % 60);
+      const ymd = `${d.getFullYear()}${pad2(d.getMonth() + 1)}${pad2(d.getDate())}`;
+      return `log_${ymd}_${bh}${bm}${bs}.csv`;
+    }
+
+    function updateSplitInfoLabel() {
+      const s = getSplitSeconds();
+      if (s % 60 === 0 && s >= 60) {
+        el.splitInfoText.textContent = `${s / 60}分（${s}秒）単位で自動分割されたデータ`;
+      } else {
+        el.splitInfoText.textContent = `${s}秒単位で自動分割されたデータ`;
+      }
+    }
+
+    async function acquireWakeLock() {
+      if (!el.chkWakeLock.checked) return;
+      if (!('wakeLock' in navigator)) {
+        el.wakeLockBadge.textContent = '非対応';
+        el.wakeLockBadge.className = 'text-[11px] px-1.5 py-0.5 rounded bg-amber-900/60 text-amber-300';
+        return;
+      }
+      try {
+        if (state.wakeLockSentinel) return;
+        state.wakeLockSentinel = await navigator.wakeLock.request('screen');
+        el.wakeLockBadge.textContent = '有効';
+        el.wakeLockBadge.className = 'text-[11px] px-1.5 py-0.5 rounded bg-emerald-900/70 text-emerald-300';
+        state.wakeLockSentinel.addEventListener('release', () => {
+          state.wakeLockSentinel = null;
+          el.wakeLockBadge.textContent = state.isRunning && el.chkWakeLock.checked ? '再取得待ち' : '待機中';
+          el.wakeLockBadge.className = 'text-[11px] px-1.5 py-0.5 rounded bg-slate-700 text-slate-300';
+        });
+      } catch (err) {
+        el.wakeLockBadge.textContent = '制限中';
+        el.wakeLockBadge.className = 'text-[11px] px-1.5 py-0.5 rounded bg-amber-900/60 text-amber-300';
+      }
+    }
+
+    async function releaseWakeLock() {
+      if (state.wakeLockSentinel) {
+        try {
+          await state.wakeLockSentinel.release();
+        } catch (e) {}
+        state.wakeLockSentinel = null;
+      }
+      el.wakeLockBadge.textContent = '待機中';
+      el.wakeLockBadge.className = 'text-[11px] px-1.5 py-0.5 rounded bg-slate-700 text-slate-300';
+    }
+
+    // ==========================================
+    // 設定保存 (localStorage)
+    // ==========================================
+    function loadSettings() {
+      try {
+        const saved = localStorage.getItem('arduino_r4_ble_settings_v3');
+        if (saved) {
+          const parsed = JSON.parse(saved);
+          if (parsed.deviceName) el.inputDeviceName.value = parsed.deviceName;
+          if (parsed.splitSec) el.inputSplitSec.value = parsed.splitSec;
+          if (parsed.serviceUuid) el.inputServiceUuid.value = parsed.serviceUuid;
+          if (parsed.charUuid) el.inputCharUuid.value = parsed.charUuid;
+        }
+      } catch (e) {
+        // localStorage unavailable
+      }
+    }
+
+    function saveSettings() {
+      try {
+        localStorage.setItem('arduino_r4_ble_settings_v3', JSON.stringify({
+          deviceName: el.inputDeviceName.value.trim(),
+          splitSec: getSplitSeconds(),
+          serviceUuid: el.inputServiceUuid.value.trim(),
+          charUuid: el.inputCharUuid.value.trim(),
+        }));
+      } catch (e) {
+        // localStorage unavailable
+      }
+    }
+
+    // ==========================================
+    // 波形グラフ描画
+    // ==========================================
+    function resizeCanvas() {
+      const canvas = el.waveCanvas;
+      const rect = canvas.parentElement.getBoundingClientRect();
+      const dpr = window.devicePixelRatio || 1;
+      canvas.width = Math.max(300, Math.floor(rect.width * dpr));
+      canvas.height = Math.max(160, Math.floor(rect.height * dpr));
+      drawWaveform();
+    }
+
+    function drawWaveform() {
+      const canvas = el.waveCanvas;
+      const ctx = canvas.getContext('2d');
+      const dpr = window.devicePixelRatio || 1;
+      const w = canvas.width;
+      const h = canvas.height;
+
+      ctx.clearRect(0, 0, w, h);
+      ctx.fillStyle = '#1e1e1e';
+      ctx.fillRect(0, 0, w, h);
+
+      const padLeft = 42 * dpr;
+      const padRight = 14 * dpr;
+      const padTop = 14 * dpr;
+      const padBottom = 14 * dpr;
+      const plotW = w - padLeft - padRight;
+      const plotH = h - padTop - padBottom;
+
+      // Grid & Labels (0.0V - 5.0V)
+      ctx.font = `${10 * dpr}px 'JetBrains Mono', monospace`;
+      ctx.textAlign = 'right';
+      ctx.textBaseline = 'middle';
+
+      for (let v = 0; v <= 5; v++) {
+        const y = padTop + plotH * (1.0 - v / 5.0);
+        ctx.save();
+        ctx.strokeStyle = '#3a3a3a';
+        ctx.lineWidth = 1 * dpr;
+        ctx.setLineDash([3 * dpr, 3 * dpr]);
+        ctx.beginPath();
+        ctx.moveTo(padLeft, y);
+        ctx.lineTo(w - padRight, y);
+        ctx.stroke();
+        ctx.restore();
+
+        ctx.fillStyle = '#94a3b8';
+        ctx.fillText(`${v}.0V`, padLeft - 6 * dpr, y);
+      }
+
+      // Waveform Line
+      const pts = state.dataPoints;
+      if (pts.length < 2) return;
+
+      const stepX = plotW / Math.max(1, MAX_POINTS - 1);
+      ctx.save();
+      ctx.strokeStyle = '#00e676';
+      ctx.lineWidth = 1.8 * dpr;
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+
+      for (let i = 0; i < pts.length; i++) {
+        const clamped = Math.max(0, Math.min(5, pts[i]));
+        const x = padLeft + i * stepX;
+        const y = padTop + plotH * (1.0 - clamped / 5.0);
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // ==========================================
+    // パケット解析 (<I20H: 44 bytes)
+    // ==========================================
+    function handlePacketDataView(dataView) {
+      if (!state.isRunning || dataView.byteLength !== 44) return;
+
+      const startMicros = dataView.getUint32(0, true);
+      if (state.basePcTimeMs === null) {
+        state.basePcTimeMs = Date.now();
+        state.baseArduinoMicros = startMicros;
+      }
+
+      // 32bit符号なしラップアラウンド対応
+      const elapsedUs = (startMicros - state.baseArduinoMicros) >>> 0;
+      const packetBaseMs = state.basePcTimeMs + elapsedUs / 1000.0;
+
+      const newRows = [];
+      const newVolts = [];
+
+      for (let i = 0; i < 20; i++) {
+        const raw = dataView.getUint16(4 + i * 2, true);
+        const v = raw * (5.0 / 1023.0);
+        const sampleMs = packetBaseMs + i * SAMPLE_INTERVAL_MS;
+        const tsStr = formatTimestamp(sampleMs);
+
+        newRows.push([tsStr, v.toFixed(3)]);
+        newVolts.push(v);
+      }
+
+      for (const v of newVolts) {
+        state.dataPoints.push(v);
+      }
+      if (state.dataPoints.length > MAX_POINTS) {
+        state.dataPoints.splice(0, state.dataPoints.length - MAX_POINTS);
+      }
+      const lastV = newVolts[newVolts.length - 1];
+      state.latestVoltageNum = lastV;
+      state.latestVoltageStr = `${lastV.toFixed(3)} V`;
+      checkVoltageTrigger(newVolts);
+
+      state.csvBuffer.push(...newRows);
+      if (state.csvBuffer.length >= BUFFER_SIZE) {
+        flushBuffer();
+      }
+    }
+
+    // ==========================================
+    // CSV分割保存 & ダウンロード
+    // ==========================================
+    async function flushBuffer() {
+      if (state.csvBuffer.length === 0) return;
+
+      const rowsToWrite = state.csvBuffer.splice(0, state.csvBuffer.length);
+      const splitSec = getSplitSeconds();
+      const grouped = new Map();
+
+      for (const row of rowsToWrite) {
+        const ts = row[0]; // "YYYY-MM-DD HH:MM:SS.mmm"
+        const d = new Date(
+          parseInt(ts.slice(0, 4), 10),
+          parseInt(ts.slice(5, 7), 10) - 1,
+          parseInt(ts.slice(8, 10), 10),
+          parseInt(ts.slice(11, 13), 10),
+          parseInt(ts.slice(14, 16), 10),
+          parseInt(ts.slice(17, 19), 10)
+        );
+        const filename = getBucketFilenameFromDate(d, splitSec);
+
+        if (!grouped.has(filename)) grouped.set(filename, []);
+        grouped.get(filename).push(`${row[0]},${row[1]}`);
+      }
+
+      for (const [filename, lines] of grouped.entries()) {
+        const isNew = !state.filesMap.has(filename);
+        if (isNew) {
+          state.filesMap.set(filename, {
+            lines: ['Timestamp,Voltage(V)', ...lines],
+            count: lines.length,
+          });
+        } else {
+          const entry = state.filesMap.get(filename);
+          entry.lines.push(...lines);
+          entry.count += lines.length;
+        }
+
+        // File System Access API (PC Chrome/Edge) で直接書き出し
+        if (state.sessionDirHandle) {
+          try {
+            const fileHandle = await state.sessionDirHandle.getFileHandle(filename, { create: true });
+            const existingFile = await fileHandle.getFile();
+            const writable = await fileHandle.createWritable({ keepExistingData: true });
+            await writable.seek(existingFile.size);
+            const prefix = existingFile.size === 0 ? 'Timestamp,Voltage(V)\n' : '';
+            await writable.write(prefix + lines.join('\n') + '\n');
+            await writable.close();
+          } catch (err) {
+            console.error('File write error:', err);
+          }
+        }
+      }
+
+      state.totalSaved += rowsToWrite.length;
+      el.totalSavedLabel.textContent = `累計: ${state.totalSaved.toLocaleString()} 件`;
+      renderFileList();
+    }
+
+    function renderFileList() {
+      const entries = Array.from(state.filesMap.entries()).reverse();
+      el.btnDownloadAllZip.disabled = entries.length === 0;
+      el.btnClearFiles.disabled = entries.length === 0 || state.isRunning;
+
+      if (entries.length === 0) {
+        el.fileListContainer.innerHTML = `<p class="text-xs text-slate-500 py-4 text-center">まだ記録されたCSVファイルはありません。「BLE接続・記録開始」または「デモ波形テスト」を押してください。</p>`;
+        return;
+      }
+
+      el.fileListContainer.innerHTML = entries.map(([filename, data]) => `
+        <div class="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-slate-800/70 border border-slate-700/70">
+          <div class="min-w-0">
+            <p class="text-xs font-medium text-slate-200 mono truncate">${filename}</p>
+            <p class="text-[11px] text-slate-400">${data.count.toLocaleString()} 行</p>
+          </div>
+          <button type="button" data-download="${filename}" class="px-2.5 py-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 text-xs font-medium text-slate-100 transition shrink-0">
+            CSV保存
+          </button>
+        </div>
+      `).join('');
+    }
+
+    function downloadSingleCsv(filename) {
+      const entry = state.filesMap.get(filename);
+      if (!entry) return;
+      const blob = new Blob([entry.lines.join('\n') + '\n'], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    }
+
+    // 依存ライブラリなしの最小非圧縮ZIPビルダー (Store方式)
+    function buildZipBlob(filesMap, folderName) {
+      const encoder = new TextEncoder();
+      const crcTable = new Uint32Array(256);
+      for (let n = 0; n < 256; n++) {
+        let c = n;
+        for (let k = 0; k < 8; k++) {
+          c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
+        }
+        crcTable[n] = c >>> 0;
+      }
+      function crc32(bytes) {
+        let crc = 0xffffffff;
+        for (let i = 0; i < bytes.length; i++) {
+          crc = crcTable[(crc ^ bytes[i]) & 0xff] ^ (crc >>> 8);
+        }
+        return (crc ^ 0xffffffff) >>> 0;
+      }
+
+      const localParts = [];
+      const centralParts = [];
+      let offset = 0;
+
+      for (const [filename, entry] of filesMap.entries()) {
+        const path = folderName ? `${folderName}/${filename}` : filename;
+        const nameBytes = encoder.encode(path);
+        const contentBytes = encoder.encode(entry.lines.join('\n') + '\n');
+        const crc = crc32(contentBytes);
+
+        // Local file header
+        const localHeader = new ArrayBuffer(30);
+        const lv = new DataView(localHeader);
+        lv.setUint32(0, 0x04034b50, true);
+        lv.setUint16(4, 20, true);
+        lv.setUint16(6, 0x0800, true); // UTF-8
+        lv.setUint16(8, 0, true); // Store
+        lv.setUint16(10, 0, true);
+        lv.setUint16(12, 0, true);
+        lv.setUint32(14, crc, true);
+        lv.setUint32(18, contentBytes.length, true);
+        lv.setUint32(22, contentBytes.length, true);
+        lv.setUint16(26, nameBytes.length, true);
+        lv.setUint16(28, 0, true);
+
+        localParts.push(new Uint8Array(localHeader), nameBytes, contentBytes);
+
+        // Central directory header
+        const centralHeader = new ArrayBuffer(46);
+        const cv = new DataView(centralHeader);
+        cv.setUint32(0, 0x02014b50, true);
+        cv.setUint16(4, 20, true);
+        cv.setUint16(6, 20, true);
+        cv.setUint16(8, 0x0800, true);
+        cv.setUint16(10, 0, true);
+        cv.setUint16(12, 0, true);
+        cv.setUint16(14, 0, true);
+        cv.setUint32(16, crc, true);
+        cv.setUint32(20, contentBytes.length, true);
+        cv.setUint32(24, contentBytes.length, true);
+        cv.setUint16(28, nameBytes.length, true);
+        cv.setUint16(30, 0, true);
+        cv.setUint16(32, 0, true);
+        cv.setUint16(34, 0, true);
+        cv.setUint16(36, 0, true);
+        cv.setUint32(38, 0, true);
+        cv.setUint32(42, offset, true);
+
+        centralParts.push(new Uint8Array(centralHeader), nameBytes);
+        offset += 30 + nameBytes.length + contentBytes.length;
+      }
+
+      let centralSize = 0;
+      for (const p of centralParts) centralSize += p.length;
+
+      const endRecord = new ArrayBuffer(22);
+      const ev = new DataView(endRecord);
+      ev.setUint32(0, 0x06054b50, true);
+      ev.setUint16(4, 0, true);
+      ev.setUint16(6, 0, true);
+      ev.setUint16(8, filesMap.size, true);
+      ev.setUint16(10, filesMap.size, true);
+      ev.setUint32(12, centralSize, true);
+      ev.setUint32(16, offset, true);
+      ev.setUint16(20, 0, true);
+
+      return new Blob([...localParts, ...centralParts, new Uint8Array(endRecord)], { type: 'application/zip' });
+    }
+
+    // ==========================================
+    // UI更新ループ
+    // ==========================================
+    function startUiLoop() {
+      clearInterval(state.uiTimer);
+      state.uiTimer = setInterval(() => {
+        if (!state.isRunning) return;
+        el.voltageDisplay.textContent = state.latestVoltageStr;
+        drawWaveform();
+
+        const now = new Date();
+        const splitSec = getSplitSeconds();
+        const currentFile = getBucketFilenameFromDate(now, splitSec);
+        el.currentFileLabel.textContent = currentFile;
+        el.blackoutVoltage.textContent = state.latestVoltageStr;
+        el.blackoutStatus.textContent = `累計: ${state.totalSaved.toLocaleString()} 件 (${currentFile})`;
+      }, UI_REFRESH_MS);
+    }
+
+    async function beginSession(isDemo) {
+      saveSettings();
+      updateSplitInfoLabel();
+      await acquireWakeLock();
+      state.isDemo = isDemo;
+      state.isRunning = true;
+      state.dataPoints = [];
+      state.latestVoltageStr = '--- V';
+      state.csvBuffer = [];
+      state.totalSaved = 0;
+      state.basePcTimeMs = null;
+      state.baseArduinoMicros = null;
+      state.demoMicros = 0;
+      state.filesMap.clear();
+      state.sessionName = getSessionFolderName();
+
+      el.sessionLabel.textContent = `セッション: ${state.sessionName}`;
+      el.totalSavedLabel.textContent = '累計: 0 件';
+      el.voltageDisplay.textContent = '--- V';
+      renderFileList();
+      drawWaveform();
+
+      if (state.dirHandle) {
+        try {
+          state.sessionDirHandle = await state.dirHandle.getDirectoryHandle(state.sessionName, { create: true });
+        } catch (err) {
+          state.sessionDirHandle = null;
+          showToast('フォルダ作成に失敗したため、ブラウザ内保存に切り替えます。', 'warn');
+        }
+      } else {
+        state.sessionDirHandle = null;
+      }
+
+      el.btnStartBle.disabled = true;
+      el.btnDemo.disabled = true;
+      el.btnStop.disabled = false;
+      el.btnClearFiles.disabled = true;
+    }
+
+    async function stopSession() {
+      state.isRunning = false;
+      clearInterval(state.demoTimer);
+      clearInterval(state.uiTimer);
+      state.demoTimer = null;
+      state.uiTimer = null;
+
+      if (state.characteristic) {
+        try {
+          await state.characteristic.stopNotifications();
+        } catch (e) {}
+        state.characteristic = null;
+      }
+      if (state.device && state.device.gatt && state.device.gatt.connected) {
+        state.device.gatt.disconnect();
+      }
+      state.device = null;
+
+      await flushBuffer();
+      await releaseWakeLock();
+
+      el.btnStartBle.disabled = false;
+      el.btnDemo.disabled = false;
+      el.btnStop.disabled = true;
+      el.currentFileLabel.textContent = '停止済み';
+      setStatus(`停止 (${state.totalSaved.toLocaleString()}件)`, 'slate');
+      renderFileList();
+    }
+
+    // ==========================================
+    // BLE接続
+    // ==========================================
+    async function startBleLogging() {
+      if (!navigator.bluetooth) {
+        showToast('このブラウザまたは表示環境ではWeb Bluetoothを利用できません。Android/PCのChromeでHTMLファイルを開いてお試しください（デモ波形テストはすぐ動きます）。', 'warn');
+        return;
+      }
+
+      const deviceName = el.inputDeviceName.value.trim() || 'ArduinoR4_Logger';
+      const serviceUuid = el.inputServiceUuid.value.trim().toLowerCase();
+      const charUuid = el.inputCharUuid.value.trim().toLowerCase();
+
+      try {
+        setStatus('デバイス検索中...', 'amber');
+        const device = await navigator.bluetooth.requestDevice({
+          filters: [{ name: deviceName }],
+          optionalServices: [serviceUuid],
+        });
+
+        await beginSession(false);
+        state.device = device;
+        device.addEventListener('gattserverdisconnected', () => {
+          if (state.isRunning) {
+            showToast('BLE通信が切断されました。', 'warn');
+            stopSession();
+          }
+        });
+
+        setStatus('接続中...', 'amber');
+        const server = await device.gatt.connect();
+        const service = await server.getPrimaryService(serviceUuid);
+        const characteristic = await service.getCharacteristic(charUuid);
+        state.characteristic = characteristic;
+
+        characteristic.addEventListener('characteristicvaluechanged', (event) => {
+          handlePacketDataView(event.target.value);
+        });
+
+        await characteristic.startNotifications();
+        setStatus('BLE記録中', 'emerald');
+        startUiLoop();
+        showToast(`${deviceName} に接続し、記録を開始しました。`, 'success');
+      } catch (err) {
+        console.error(err);
+        if (state.isRunning) await stopSession();
+        setStatus('未接続', 'slate');
+        if (err.name === 'NotFoundError') {
+          showToast('デバイスの選択がキャンセルされました。', 'info');
+        } else {
+          showToast(`BLE接続エラー: ${err.message}`, 'error');
+        }
+      }
+    }
+
+    // ==========================================
+    // デモモード (<I20H パケットを5Hzで生成)
+    // ==========================================
+    async function startDemoLogging() {
+      await beginSession(true);
+      setStatus('デモ記録中', 'emerald');
+      startUiLoop();
+      showToast('デモ波形（10ms間隔・44byteパケット）の記録を開始しました。', 'info');
+
+      state.demoTimer = setInterval(() => {
+        if (!state.isRunning) return;
+        const buf = new ArrayBuffer(44);
+        const dv = new DataView(buf);
+        dv.setUint32(0, state.demoMicros, true);
+
+        for (let i = 0; i < 20; i++) {
+          const t = (state.demoMicros + i * SAMPLE_INTERVAL_MS * 1000) / 1e6;
+          const volt = 2.5 + 1.8 * Math.sin(2 * Math.PI * 0.8 * t) + 0.35 * Math.sin(2 * Math.PI * 3.2 * t) + (Math.random() - 0.5) * 0.12;
+          const raw = Math.max(0, Math.min(1023, Math.round((volt / 5.0) * 1023)));
+          dv.setUint16(4 + i * 2, raw, true);
+        }
+
+        state.demoMicros = (state.demoMicros + 200000) >>> 0;
+        handlePacketDataView(dv);
+      }, 200);
+    }
+
+    // ==========================================
+    // トリガー連動カメラ録画 (Ping-Pong MediaRecorder)
+    // ==========================================
+    function getSupportedVideoMime() {
+      const candidates = [
+        'video/webm;codecs=vp9',
+        'video/webm;codecs=vp8',
+        'video/webm',
+        'video/mp4',
+      ];
+      for (const m of candidates) {
+        if (window.MediaRecorder && MediaRecorder.isTypeSupported(m)) return m;
+      }
+      return '';
+    }
+
+    function getPreSec() {
+      const v = parseInt(el.inputPreSec.value, 10);
+      return Number.isFinite(v) && v >= 2 ? Math.min(15, v) : 5;
+    }
+
+    function getPostSec() {
+      const v = parseInt(el.inputPostSec.value, 10);
+      return Number.isFinite(v) && v >= 2 ? Math.min(60, v) : 15;
+    }
+
+    function getTriggerThreshold() {
+      const v = parseFloat(el.inputTriggerVolt.value);
+      return Number.isFinite(v) ? v : 3.5;
+    }
+
+    function drawCameraOverlayFrame() {
+      if (!state.camActive) return;
+      const canvas = el.camOverlayCanvas;
+      const ctx = canvas.getContext('2d');
+      const w = canvas.width;
+      const h = canvas.height;
+
+      if (!state.camVirtual && el.camVideo.readyState >= 2) {
+        ctx.drawImage(el.camVideo, 0, 0, w, h);
+      } else {
+        // 仮想カメラテスト映像
+        const t = Date.now() / 1000;
+        const grad = ctx.createLinearGradient(0, 0, w, h);
+        grad.addColorStop(0, '#0f172a');
+        grad.addColorStop(1, '#1e293b');
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, w, h);
+        ctx.fillStyle = 'rgba(56, 189, 248, 0.22)';
+        ctx.beginPath();
+        ctx.arc(w / 2 + Math.cos(t * 2) * 140, h / 2 + Math.sin(t * 1.5) * 70, 36, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#94a3b8';
+        ctx.font = '14px sans-serif';
+        ctx.fillText('VIRTUAL CAMERA TEST FEED', 20, h / 2);
+      }
+
+      // 下部バーに日時・現在電圧・トリガー状態を焼き込み
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.65)';
+      ctx.fillRect(0, h - 38, w, 38);
+
+      const ts = formatTimestamp(Date.now());
+      ctx.font = 'bold 16px "JetBrains Mono", monospace';
+      ctx.fillStyle = '#f8fafc';
+      ctx.fillText(ts, 12, h - 13);
+
+      const vStr = state.latestVoltageStr || '--- V';
+      ctx.textAlign = 'right';
+      ctx.fillStyle = state.isCapturingPost ? '#fbbf24' : '#38bdf8';
+      ctx.fillText(state.isCapturingPost ? `● REC  ${vStr}` : vStr, w - 12, h - 13);
+      ctx.textAlign = 'left';
+
+      if (state.isCapturingPost) {
+        ctx.fillStyle = 'rgba(225, 29, 72, 0.88)';
+        ctx.fillRect(12, 12, 118, 26);
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 13px sans-serif';
+        ctx.fillText('● TRIGGER REC', 20, 30);
+      }
+    }
+
+    function spawnRingRecorder(canvasStream) {
+      if (!state.camActive || !window.MediaRecorder) return null;
+      const options = state.camMimeType ? { mimeType: state.camMimeType, videoBitsPerSecond: 900000 } : { videoBitsPerSecond: 900000 };
+      const recorder = new MediaRecorder(canvasStream, options);
+      const entry = {
+        recorder,
+        chunks: [],
+        startedAt: Date.now(),
+        capturing: false,
+        discard: false,
+        triggerMeta: null,
+      };
+
+      recorder.ondataavailable = (e) => {
+        if (e.data && e.data.size > 0 && !entry.discard) {
+          entry.chunks.push(e.data);
+        }
+      };
+
+      recorder.onstop = () => {
+        if (entry.discard || !entry.capturing || entry.chunks.length === 0) return;
+        const mime = state.camMimeType || 'video/webm';
+        const blob = new Blob(entry.chunks, { type: mime });
+        const ext = mime.includes('mp4') ? 'mp4' : 'webm';
+        const meta = entry.triggerMeta || { timestamp: formatTimestamp(Date.now()), voltStr: state.latestVoltageStr };
+        const d = new Date();
+        const fname = `clip_${d.getFullYear()}${pad2(d.getMonth() + 1)}${pad2(d.getDate())}_${pad2(d.getHours())}${pad2(d.getMinutes())}${pad2(d.getSeconds())}.${ext}`;
+        const url = URL.createObjectURL(blob);
+
+        state.clips.unshift({
+          id: `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+          filename: fname,
+          url,
+          blob,
+          sizeKB: Math.max(1, Math.round(blob.size / 1024)),
+          triggerVolt: meta.voltStr,
+          timestamp: meta.timestamp,
+        });
+        renderClipList();
+        showToast(`トリガー動画を保存しました: ${fname}`, 'success');
+      };
+
+      recorder.start(1000);
+      state.recorders.push(entry);
+      return entry;
+    }
+
+    async function startCameraTrigger() {
+      if (state.camActive) return;
+      if (!window.MediaRecorder) {
+        showToast('このブラウザはMediaRecorder録画に対応していません。', 'error');
+        return;
+      }
+
+      let stream = null;
+      let isVirtual = false;
+      if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: 'environment', width: { ideal: 854 }, height: { ideal: 480 }, frameRate: { ideal: 15, max: 24 } },
+            audio: false,
+          });
+        } catch (err) {
+          isVirtual = true;
+          showToast('カメラにアクセスできない環境のため、仮想カメラ映像でテスト起動します。', 'warn');
+        }
+      } else {
+        isVirtual = true;
+        showToast('カメラAPIが制限されているため、仮想カメラ映像でテスト起動します。', 'warn');
+      }
+
+      state.camActive = true;
+      state.camVirtual = isVirtual;
+      state.camStream = stream;
+      state.camMimeType = getSupportedVideoMime();
+      state.recorders = [];
+      state.isCapturingPost = false;
+
+      el.camOverlayCanvas.width = 854;
+      el.camOverlayCanvas.height = 480;
+      el.camPreviewWrap.classList.remove('hidden');
+
+      if (stream) {
+        el.camVideo.srcObject = stream;
+        await el.camVideo.play().catch(() => {});
+      }
+
+      el.btnStartCam.disabled = true;
+      el.btnStopCam.disabled = false;
+      el.btnManualClip.disabled = false;
+      el.camStatusBadge.textContent = isVirtual ? '仮想カメラ待機中' : 'カメラ待機中 (リングバッファ)';
+      el.camStatusBadge.className = 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-indigo-950 text-indigo-300 border border-indigo-700/60';
+
+      state.camDrawTimer = setInterval(drawCameraOverlayFrame, 66);
+      drawCameraOverlayFrame();
+
+      const canvasStream = el.camOverlayCanvas.captureStream(15);
+      spawnRingRecorder(canvasStream);
+
+      const preMs = getPreSec() * 1000;
+      state.camCycleTimer = setInterval(() => {
+        if (!state.camActive) return;
+        // 新しいレコーダーを補充しつつ、古い未トリガーのレコーダーを破棄してリングを維持
+        spawnRingRecorder(canvasStream);
+        const idle = state.recorders.filter((r) => !r.capturing && !r.discard && r.recorder.state === 'recording');
+        if (idle.length > 2) {
+          idle.sort((a, b) => a.startedAt - b.startedAt);
+          const oldest = idle[0];
+          oldest.discard = true;
+          try { oldest.recorder.stop(); } catch (e) {}
+          state.recorders = state.recorders.filter((r) => r !== oldest);
+        }
+      }, preMs);
+    }
+
+    function stopCameraTrigger() {
+      state.camActive = false;
+      state.isCapturingPost = false;
+      clearInterval(state.camDrawTimer);
+      clearInterval(state.camCycleTimer);
+      state.camDrawTimer = null;
+      state.camCycleTimer = null;
+
+      for (const entry of state.recorders) {
+        if (!entry.capturing) entry.discard = true;
+        if (entry.recorder.state !== 'inactive') {
+          try { entry.recorder.stop(); } catch (e) {}
+        }
+      }
+      state.recorders = [];
+
+      if (state.camStream) {
+        state.camStream.getTracks().forEach((t) => t.stop());
+        state.camStream = null;
+      }
+      el.camVideo.srcObject = null;
+      el.camPreviewWrap.classList.add('hidden');
+
+      el.btnStartCam.disabled = false;
+      el.btnStopCam.disabled = true;
+      el.btnManualClip.disabled = true;
+      el.camStatusBadge.textContent = 'カメラ停止中';
+      el.camStatusBadge.className = 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-slate-800 text-slate-300 border border-slate-700';
+    }
+
+    function triggerClipCapture(reasonVoltStr) {
+      if (!state.camActive || state.isCapturingPost) return;
+      const activeIdle = state.recorders.filter((r) => !r.capturing && !r.discard && r.recorder.state === 'recording');
+      if (activeIdle.length === 0) return;
+
+      // 最も長く事前録画されているレコーダーを選択（トリガー前映像が最大限含まれる）
+      activeIdle.sort((a, b) => a.startedAt - b.startedAt);
+      const target = activeIdle[0];
+      target.capturing = true;
+      target.triggerMeta = {
+        timestamp: formatTimestamp(Date.now()),
+        voltStr: reasonVoltStr || state.latestVoltageStr || '手動',
+      };
+
+      state.isCapturingPost = true;
+      const postSec = getPostSec();
+      el.camStatusBadge.textContent = `トリガー録画中 (${postSec}秒)`;
+      el.camStatusBadge.className = 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-rose-950 text-rose-300 border border-rose-700/60 animate-pulse';
+
+      setTimeout(() => {
+        if (target.recorder.state !== 'inactive') {
+          try { target.recorder.stop(); } catch (e) {}
+        }
+        state.recorders = state.recorders.filter((r) => r !== target);
+        state.isCapturingPost = false;
+        if (state.camActive) {
+          el.camStatusBadge.textContent = state.camVirtual ? '仮想カメラ待機中' : 'カメラ待機中 (リングバッファ)';
+          el.camStatusBadge.className = 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-indigo-950 text-indigo-300 border border-indigo-700/60';
+        }
+      }, postSec * 1000);
+    }
+
+    function checkVoltageTrigger(volts) {
+      if (!state.camActive || !el.chkAutoTrigger.checked || state.isCapturingPost) return;
+      const op = el.selectTriggerOp.value;
+      const th = getTriggerThreshold();
+      for (const v of volts) {
+        if ((op === 'gte' && v >= th) || (op === 'lte' && v <= th)) {
+          triggerClipCapture(`${v.toFixed(3)} V`);
+          break;
+        }
+      }
+    }
+
+    function renderClipList() {
+      el.btnClearClips.disabled = state.clips.length === 0;
+      if (state.clips.length === 0) {
+        el.clipListContainer.innerHTML = '<p class="text-xs text-slate-500 py-3 text-center">まだ動画クリップはありません。カメラ起動中にしきい値を超えるか「手動トリガー保存」を押すとここに保存されます。</p>';
+        return;
+      }
+      el.clipListContainer.innerHTML = state.clips.map((c) => `
+        <div class="p-2.5 rounded-xl bg-slate-800/70 border border-slate-700/70 space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <div class="min-w-0">
+              <p class="text-xs font-medium text-slate-200 mono truncate">${c.filename}</p>
+              <p class="text-[11px] text-slate-400">検出: ${c.triggerVolt} (${c.timestamp}) ・ ${c.sizeKB} KB</p>
+            </div>
+            <a href="${c.url}" download="${c.filename}" class="px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-xs font-medium text-white transition shrink-0">
+              動画保存
+            </a>
+          </div>
+          <video src="${c.url}" controls playsinline class="w-full max-h-44 rounded-lg bg-black"></video>
+        </div>
+      `).join('');
+    }
+
+    // ==========================================
+    // イベントリスナー
+    // ==========================================
+    el.btnSettingsToggle.addEventListener('click', () => {
+      el.settingsPanel.classList.toggle('hidden');
+    });
+
+    el.btnResetSettings.addEventListener('click', () => {
+      el.inputDeviceName.value = 'ArduinoR4_Logger';
+      el.inputSplitSec.value = '20';
+      updateSplitInfoLabel();
+      el.inputServiceUuid.value = '19b10000-e8f2-537e-4f6c-d104768a1214';
+      el.inputCharUuid.value = '19b10001-e8f2-537e-4f6c-d104768a1214';
+      saveSettings();
+      showToast('設定を初期値に戻しました。', 'info');
+    });
+
+    el.btnSelectFolder.addEventListener('click', async () => {
+      if (!window.showDirectoryPicker) {
+        showToast('このブラウザ（Android等）はフォルダ直接指定に非対応のため、記録後にZIP/CSVで保存してください。', 'warn');
+        return;
+      }
+      try {
+        const handle = await window.showDirectoryPicker({ mode: 'readwrite' });
+        state.dirHandle = handle;
+        el.folderModeText.textContent = `直接保存: ${handle.name}/ (セッションフォルダ自動作成)`;
+        showToast(`親フォルダ「${handle.name}」を選択しました。`, 'success');
+      } catch (err) {
+        if (err.name !== 'AbortError') {
+          showToast('フォルダ選択に失敗しました。', 'error');
+        }
+      }
+    });
+
+    el.btnStartBle.addEventListener('click', startBleLogging);
+    el.btnDemo.addEventListener('click', startDemoLogging);
+    el.btnStop.addEventListener('click', stopSession);
+
+    el.fileListContainer.addEventListener('click', (e) => {
+      const btn = e.target.closest('button[data-download]');
+      if (!btn) return;
+      downloadSingleCsv(btn.dataset.download);
+    });
+
+    el.btnDownloadAllZip.addEventListener('click', () => {
+      if (state.filesMap.size === 0) return;
+      const blob = buildZipBlob(state.filesMap, state.sessionName || 'ble_session');
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${state.sessionName || 'ble_session'}.zip`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      showToast('ZIPファイルをダウンロードしました。', 'success');
+    });
+
+    el.btnClearFiles.addEventListener('click', () => {
+      if (state.isRunning) return;
+      state.filesMap.clear();
+      state.totalSaved = 0;
+      el.totalSavedLabel.textContent = '累計: 0 件';
+      renderFileList();
+    });
+
+    el.inputSplitSec.addEventListener('change', () => {
+      saveSettings();
+      updateSplitInfoLabel();
+    });
+
+    el.chkWakeLock.addEventListener('change', () => {
+      if (el.chkWakeLock.checked && state.isRunning) {
+        acquireWakeLock();
+      } else if (!el.chkWakeLock.checked) {
+        releaseWakeLock();
+      }
+    });
+
+    el.btnBlackoutMode.addEventListener('click', () => {
+      el.blackoutOverlay.classList.remove('hidden');
+      if (el.chkWakeLock.checked) acquireWakeLock();
+    });
+
+    el.btnExitBlackout.addEventListener('click', () => {
+      el.blackoutOverlay.classList.add('hidden');
+    });
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && state.isRunning && el.chkWakeLock.checked) {
+        acquireWakeLock();
+      }
+    });
+
+    el.btnStartCam.addEventListener('click', startCameraTrigger);
+    el.btnStopCam.addEventListener('click', stopCameraTrigger);
+    el.btnManualClip.addEventListener('click', () => triggerClipCapture('手動トリガー'));
+    el.btnClearClips.addEventListener('click', () => {
+      for (const c of state.clips) URL.revokeObjectURL(c.url);
+      state.clips = [];
+      renderClipList();
+    });
+
+    window.addEventListener('resize', resizeCanvas);
+    window.addEventListener('load', () => {
+      loadSettings();
+      updateSplitInfoLabel();
+      resizeCanvas();
+    });
+  </script>
+</body>
+</html>
